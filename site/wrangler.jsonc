@@ -2,6 +2,7 @@
   "name": "meghangames-saoirsequest",
   "account_id": "4c11957e0121dba35fe2f16be80526f8",
   "main": "worker.mjs",
+  "assets": { "directory": "../dist", "binding": "ASSETS", "run_worker_first": true },
   "compatibility_date": "2026-10-07",
   "workers_dev": false,
   "preview_urls": false,

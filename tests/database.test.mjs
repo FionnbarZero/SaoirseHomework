@@ -96,7 +96,7 @@ test('SQLite state survives closing and reopening the service', () => {
     assert.equal(restored.activeTimer.remainingSeconds, 917)
     assert.equal(restored.activeTimer.status, 'paused')
     assert.equal(restored.activeTimer.serverControlled, true)
-    assert.equal(reopened.info().schemaVersion, 29)
+    assert.equal(reopened.info().schemaVersion, 31)
     assert.equal(reopened.listAudit()[0].eventType, 'parent_completion_override')
     reopened.close()
   } finally {
@@ -2220,7 +2220,7 @@ test('a Sunday upgrade archives legacy weekly data instead of carrying it into t
   }
 })
 
-test('a controlled session completed after rollover stays with the week where it started', () => {
+test('an unfinished controlled session expires when its week closes', () => {
   const clock = controlledClock('2026-10-04T10:59:58.000Z')
   const store = createStore(':memory:', clock.options())
   const session = store.startSession({
@@ -2233,7 +2233,7 @@ test('a controlled session completed after rollover stays with the week where it
   assert.equal(session.weekId, '2026-09-28')
 
   clock.advance(5_000)
-  assert.equal(store.heartbeatSession(session.id, true).status, 'completed')
+  assert.equal(store.heartbeatSession(session.id, true), null)
   const current = store.loadState()
   assert.equal(current.weekContext.weekId, '2026-10-05')
   assert.deepEqual(current.optionalCompleted, [])
@@ -2242,7 +2242,7 @@ test('a controlled session completed after rollover stays with the week where it
       SELECT count(*) AS count FROM weekly_optional_completion
       WHERE week_id = ? AND session_key = ?
     `).get('2026-09-28', 'voena:0').count,
-    1,
+    0,
   )
   store.close()
 })

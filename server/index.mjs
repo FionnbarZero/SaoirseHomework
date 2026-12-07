@@ -18,8 +18,9 @@ import { createLifecycleAuthenticatorFromEnvironment } from './lifecycle-auth.mj
 import { enforceRootOwnedRuntime } from './runtime-security.mjs'
 import { createUserSessionBroker } from './user-session-broker.mjs'
 import { createPrivateAccess } from './private-access.mjs'
+import { publicHomeworkRoute, publicHomeworkResponse } from './public-homework.mjs'
 import { createSecretManagerTokenStore } from './secret-manager-token-store.mjs'
-import { activeRequiredActivities } from '../src/domain.ts'
+import { activeRequiredActivities, parseDrill, optionalActivitiesForDay, defaultState } from '../src/domain.ts'
 
 const serverDirectory = fileURLToPath(new URL('.', import.meta.url))
 const projectRoot = resolve(serverDirectory, '..')
@@ -190,7 +191,7 @@ async function persistBeforeResponse(response) {
 
 async function sendJson(response, status, value, extraHeaders = {}) {
   if (!(await persistBeforeResponse(response))) return
-  const body = JSON.stringify(value)
+  const body = JSON.stringify(response.publicHomework ? publicHomeworkResponse(value, defaultState) : value)
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
@@ -401,7 +402,15 @@ function resolveSessionRequest(body) {
       ? body.sessionKey.match(/^([^:]+):(\d+)$/)
       : null
     const sessionIndex = match ? Number(match[2]) : -1
-    if (!activity || match?.[1] !== body.activityId || sessionIndex < 0 || sessionIndex >= activity.sessions) {
+    const drill = parseDrill(String(body.sessionKey))
+    if (drill) {
+      if (drill.activityId !== body.activityId || !optionalActivitiesForDay(drill.day).some(choice => choice.id === drill.activityId)) throw new Error('Invalid drill for this day')
+      if (drill.slot !== 'extra' && store.loadState().optionalCompleted.some(key => {
+        const done = parseDrill(key)
+        return done?.day === drill.day && done.slot === drill.slot
+      })) throw new Error('This music choice is already complete')
+    }
+    if (!activity || (!drill && (match?.[1] !== body.activityId || sessionIndex < 0 || sessionIndex >= activity.sessions))) {
       throw new Error('Unsupported optional activity session')
     }
     if (store.isOptionalComplete(body.sessionKey)) throw new Error('That practice session is already complete')
@@ -416,7 +425,7 @@ function resolveSessionRequest(body) {
       kind: 'optional',
       activityId: body.activityId,
       sessionKey: body.sessionKey,
-      label: `${activity.label} · Session ${sessionIndex + 1}`,
+      label: drill ? `${activity.label} · ${drill.slot === 'extra' ? 'Extra practice' : 'Music Choice ' + drill.slot}` : `${activity.label} · Session ${sessionIndex + 1}`,
       targetSeconds: plan?.targetSeconds ?? activity.targetSeconds,
       ...(plan ? { plan } : {}),
     }
@@ -558,7 +567,16 @@ const server = createServer((request, response) => withStoreContext(async () => 
     // Apply to HTML, static files, data, and AI endpoints alike. No health or
     // loopback exception may accidentally become a public route through a tunnel.
     request.privateIdentity = await privateAccess.authenticate(request)
+    response.publicHomework = request.privateIdentity?.role === 'public-homework'
+    if (response.publicHomework) response.setHeader('X-Homework-Scope', 'student')
+    if (response.publicHomework && !publicHomeworkRoute(request.method, url.pathname)) {
+      return sendJson(response, 403, {error:'Open the protected family entrance to use this feature.'})
+    }
     await store.recoverIfNeeded?.()
+    if (response.publicHomework && request.method === 'PUT' && url.pathname === '/api/state') {
+      // Student work is saved through the individual completion and timer endpoints.
+      return sendJson(response, 200, {state:store.loadState(), meta:store.info()})
+    }
     if (privateAccess.enabled) {
       response.setHeader('X-Content-Type-Options', 'nosniff')
       response.setHeader('Referrer-Policy', 'same-origin')
@@ -749,6 +767,16 @@ const server = createServer((request, response) => withStoreContext(async () => 
       return sendJson(response, 200, { authenticated: false }, {
         'Set-Cookie': expiredParentSessionHeader(),
       })
+    }
+
+    if (url.pathname === '/api/allowance' && request.method === 'GET') return sendJson(response, 200, store.allowanceReport())
+    if (url.pathname === '/api/school-bonuses' && request.method === 'POST') {
+      return sendJson(response, 200, {state: store.recordSchoolBonus(await readJson(request)), meta: store.info()})
+    }
+    if (url.pathname === '/api/parent/payments' && request.method === 'POST') {
+      requireParent(request)
+      store.recordPayment(await readJson(request))
+      return sendJson(response, 200, store.allowanceReport())
     }
 
     if (url.pathname === '/api/state' && request.method === 'GET') {
@@ -1082,14 +1110,11 @@ const server = createServer((request, response) => withStoreContext(async () => 
       return sendJson(response, 200, { state, meta: store.info() })
     }
 
-    if (url.pathname === '/api/parent/reset-preview' && request.method === 'POST') {
-      requireParent(request, { sensitive: true })
-      const state = store.resetParentPreviewData()
-      return sendJson(response, 200, { state, meta: store.info() })
-    }
-
     if (url.pathname === '/api/sessions' && request.method === 'POST') {
       const body = await readJson(request)
+      if (body.weekId && body.weekId !== store.loadState().weekContext.weekId) {
+        throw Object.assign(new Error('Refresh to start work in the current week.'), {status:409, code:'stale_week'})
+      }
       const started = store.startSession(resolveSessionRequest(body))
       const { inAppAuthenticationToken, ...session } = started
       const state = store.loadState()

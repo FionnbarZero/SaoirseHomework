@@ -338,6 +338,7 @@ export type AppState = {
   entered: boolean
   requiredByDay: Record<DayName, string[]>
   optionalCompleted: string[]
+  weeklyBonusCents?: number
   freeModeByDay: Partial<Record<DayName, string>>
   rewardCredits: RewardCredit[]
   drafts: Draft[]
@@ -621,6 +622,22 @@ export function weeklyMoneyCentsForCompletionCount(completed: number) {
 
 export function earnedWeeklyMoneyCents(state: AppState) {
   return weeklyMoneyCentsForCompletionCount(completedWeeklyRequiredCount(state))
+}
+
+export const SCHOOL_BONUSES = [
+  { id: 'assignment-a', label: 'Got an A on an assignment', cents: 61 },
+  { id: 'quiz-a', label: 'Got an A on a quiz', cents: 100 },
+  { id: 'final-a', label: 'Got an A on a final exam or project', cents: 500 },
+  { id: 'on-time', label: 'Turned in an assignment on time', cents: 61 },
+] as const
+
+export const DRILL_BONUS_CENTS = 61
+export function parseDrill(key: string) {
+  const [prefix, day, slot, activityId, extraId, ...rest] = key.split(':')
+  if (prefix !== 'drill' || !PLAN_DAYS.includes(day as LocalDayName) ||
+      !OPTIONAL_ACTIVITIES.some(activity => activity.id === activityId) || rest.length) return null
+  if (slot === 'extra' ? !/^[a-f0-9-]{36}$/.test(extraId ?? '') : !['1', '2'].includes(slot) || extraId !== undefined) return null
+  return { day: day as LocalDayName, slot, activityId }
 }
 
 export function optionalSessionKey(activityId: string, index: number) {

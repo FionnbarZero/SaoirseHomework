@@ -206,6 +206,7 @@ export type CalendarEvent = {
 }
 
 export type CalendarStatus = {
+  reconnectRequired?: boolean
   configured: boolean
   connected: boolean
   expectedAccountEmail?: string | null
@@ -234,7 +235,7 @@ export class ServiceRequestError extends Error {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -378,10 +379,6 @@ export function saveAiProofreadingMode(mode: AiProofreadingMode) {
   })
 }
 
-export function resetParentPreviewData() {
-  return request<StateResponse>('/api/parent/reset-preview', { method: 'POST' })
-}
-
 export function recordAudit(eventType: string, details: Record<string, unknown>) {
   return request<{ event: unknown }>('/api/audit', {
     method: 'POST',
@@ -396,6 +393,7 @@ export function startControlledSession(timer: ActiveTimer) {
       kind: timer.kind,
       activityId: timer.activityId,
       sessionKey: timer.sessionKey,
+      weekId: timer.weekId,
     }),
   })
 }

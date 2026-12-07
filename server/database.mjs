@@ -16,11 +16,12 @@ import {
 } from '../src/writing.ts'
 import { emptyActivityConfiguration, normalizeActivityConfiguration } from './activity-config.mjs'
 import { normalizeProofreadingMatches, proofreadingReviewItems } from './proofreader.mjs'
-import { activeRequiredActivities } from '../src/domain.ts'
+import { activeRequiredActivities, parseDrill, DRILL_BONUS_CENTS, SCHOOL_BONUSES } from '../src/domain.ts'
+import { allowanceReport } from './allowance.mjs'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const SCHEMA_VERSION = 29
+const SCHEMA_VERSION = 31
 const MAX_HEARTBEAT_GAP_MS = 7_000
 const GAME_ACTIVITY_ID = 'reading-strategies'
 const BROWSER_COMPLETION_ACTIVITIES = new Set(activeRequiredActivities().filter((activity) => activity.method === 'self').map((activity) => activity.id))
@@ -337,6 +338,20 @@ export function createStore(filename, options = {}) {
       PRIMARY KEY (week_id, day, activity_id)
     );
 
+    CREATE TABLE IF NOT EXISTS school_bonus (
+      request_id TEXT PRIMARY KEY,
+      week_id TEXT NOT NULL REFERENCES weekly_plan(week_id),
+      day TEXT NOT NULL,
+      activity_id TEXT NOT NULL,
+      cents INTEGER NOT NULL CHECK(cents > 0),
+      completed_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS school_bonus_week ON school_bonus(week_id);
+
+    CREATE TABLE IF NOT EXISTS allowance_payment (
+      id INTEGER PRIMARY KEY, week_id TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents > 0), recorded_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS weekly_optional_completion (
       week_id TEXT NOT NULL,
       session_key TEXT NOT NULL,
@@ -582,6 +597,7 @@ export function createStore(filename, options = {}) {
     if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
   }
 
+  ensureColumn('weekly_optional_completion', 'bonus_cents', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn('activity_session', 'week_id', 'TEXT')
   ensureColumn('activity_session', 'plan_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('activity_session', 'phase_index', 'INTEGER NOT NULL DEFAULT 0')
@@ -703,6 +719,14 @@ export function createStore(filename, options = {}) {
     } else if (!db.prepare('SELECT 1 FROM weekly_plan WHERE week_id = ?').get(computed.weekId)) {
       upsertWeek.run(computed.weekId, now)
     }
+    // A closed week must never receive new timer credit. Also clean up timers
+    // left open by a previous release, including completed but unacknowledged ones.
+    db.prepare(`
+      UPDATE activity_session SET acknowledged = 1,
+        status = CASE WHEN status = 'completed' THEN status ELSE 'cancelled' END,
+        runtime_id = NULL, last_tick_ms = NULL, updated_at = ?
+      WHERE acknowledged = 0 AND kind <> 'reward' AND week_id < ?
+    `).run(now, computed.weekId)
     return computed
   }
 
@@ -1457,6 +1481,11 @@ export function createStore(filename, options = {}) {
       .all(weekContext.weekId)
       .map((row) => row.session_key)
 
+    state.weeklyBonusCents = db.prepare(`
+      SELECT (SELECT COALESCE(SUM(bonus_cents), 0) FROM weekly_optional_completion WHERE week_id = ?) +
+             (SELECT COALESCE(SUM(cents), 0) FROM school_bonus WHERE week_id = ?) AS cents
+    `).get(weekContext.weekId, weekContext.weekId).cents
+
     state.freeModeByDay = Object.fromEntries(db.prepare(`
       SELECT day, unlocked_at FROM free_mode_unlock WHERE week_id = ? ORDER BY unlocked_at
     `).all(weekContext.weekId).map((row) => [row.day, row.unlocked_at]))
@@ -1976,6 +2005,7 @@ export function createStore(filename, options = {}) {
     try {
       db.prepare('DELETE FROM weekly_daily_completion WHERE week_id = ?').run(weekId)
       db.prepare('DELETE FROM weekly_optional_completion WHERE week_id = ?').run(weekId)
+      db.prepare('DELETE FROM school_bonus WHERE week_id = ?').run(weekId)
       db.prepare('DELETE FROM free_mode_unlock WHERE week_id = ?').run(weekId)
       db.prepare('DELETE FROM activity_session WHERE week_id = ?').run(weekId)
       db.prepare('DELETE FROM game_session WHERE week_id = ?').run(weekId)
@@ -2262,6 +2292,7 @@ export function createStore(filename, options = {}) {
   }
 
   function startSession(input) {
+    const weekId = ensureCurrentWeek().weekId
     if (input.activityId === 'independent-reading' && (
       input.kind !== 'required' || !DAYS.includes(input.sessionKey) || !requiredActivityIds(input.sessionKey).includes(input.activityId)
     )) throw serviceError('Reading is scheduled Monday through Thursday', 400, 'activity_not_scheduled')
@@ -2272,7 +2303,6 @@ export function createStore(filename, options = {}) {
 
     const id = makeId()
     const now = asIso(wallNow())
-    const weekId = ensureCurrentWeek().weekId
     const plan = normalizeSessionPlan(input.plan, targetSeconds, String(input.label))
     const managedChrome = ['managed-chrome', 'youtube-playback'].includes(plan.phases[0].verification)
     const inAppBrowser = plan.phases[0].verification === 'in-app-browser'
@@ -2335,9 +2365,9 @@ export function createStore(filename, options = {}) {
       `).run(row.week_id, row.session_key, row.activity_id, method, completedAt)
     } else if (row.kind === 'optional') {
       const optionalResult = db.prepare(`
-        INSERT OR IGNORE INTO weekly_optional_completion (week_id, session_key, completed_at)
-        VALUES (?, ?, ?)
-      `).run(row.week_id, row.session_key, completedAt)
+        INSERT OR IGNORE INTO weekly_optional_completion (week_id, session_key, completed_at, bonus_cents)
+        VALUES (?, ?, ?, ?)
+      `).run(row.week_id, row.session_key, completedAt, parseDrill(row.session_key) ? DRILL_BONUS_CENTS : 0)
       if (Number(optionalResult.changes) > 0) {
         db.prepare(`
           INSERT OR IGNORE INTO reward_credit (id, source, remaining_seconds, earned_at)
@@ -2351,6 +2381,7 @@ export function createStore(filename, options = {}) {
   }
 
   function heartbeatSession(id, active, context = {}) {
+    ensureCurrentWeek()
     let row = getSessionRow(id)
     if (!row) throw new Error('Session not found')
     if (row.status === 'cancelled' || row.acknowledged) return null
@@ -2492,12 +2523,12 @@ export function createStore(filename, options = {}) {
     const weekId = ensureCurrentWeek().weekId
     const row = getSessionRow(id)
     if (!row) throw serviceError('Session not found', 404, 'session_not_found')
-    if (row.status === 'cancelled') throw serviceError('This session has ended', 409, 'session_inactive')
-    if (row.acknowledged) return null
-    if (row.status === 'completed') return sessionFromRow(row)
     if (row.kind !== 'reward' && row.week_id !== weekId) {
       throw serviceError('This session belongs to a previous week', 409, 'session_expired')
     }
+    if (row.status === 'cancelled') throw serviceError('This session has ended', 409, 'session_inactive')
+    if (row.acknowledged) return null
+    if (row.status === 'completed') return sessionFromRow(row)
     const { plan } = planFromRow(row)
     const phaseIndex = plan.phases.length - 1
     const now = asIso(wallNow())
@@ -2569,6 +2600,7 @@ export function createStore(filename, options = {}) {
     const wasComplete = Boolean(db.prepare(
       'SELECT 1 FROM weekly_daily_completion WHERE week_id = ? AND day = ? AND activity_id = ?',
     ).get(weekId, day, String(activityId)))
+    if (completed && wasComplete) return loadState()
     if (completed) {
       db.prepare(`
         INSERT INTO weekly_daily_completion (week_id, day, activity_id, source, completed_at)
@@ -3355,6 +3387,37 @@ export function createStore(filename, options = {}) {
     resetParentPreviewData,
     getRewardCredit,
     isOptionalComplete,
+    allowanceReport() { ensureCurrentWeek(); return allowanceReport(db, timeZone) },
+    recordSchoolBonus({weekId, day, activityId, requestId}) {
+      if (weekId !== ensureCurrentWeek().weekId) throw serviceError('Reload the current week to record a bonus.', 409, 'stale_week')
+      const activity = SCHOOL_BONUSES.find(item => item.id === activityId)
+      if (!activity || !DAY_NAMES.includes(day) || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)) {
+        throw serviceError('Choose a school bonus for this day.')
+      }
+      const inserted = db.prepare(`
+        INSERT INTO school_bonus (request_id, week_id, day, activity_id, cents, completed_at)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(request_id) DO NOTHING
+      `).run(requestId, weekId, day, activityId, activity.cents, asIso(wallNow()))
+      if (!inserted.changes) {
+        const previous = db.prepare('SELECT week_id, day, activity_id FROM school_bonus WHERE request_id = ?').get(requestId)
+        if (previous.week_id !== weekId || previous.day !== day || previous.activity_id !== activityId) {
+          throw serviceError('This bonus receipt already belongs to another activity.', 409)
+        }
+      }
+      return loadState()
+    },
+    recordPayment({weekId, expectedEarned, expectedPaid}) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const week = allowanceReport(db, timeZone).find(item => item.id === weekId)
+        if (!week || week.required + week.bonus !== expectedEarned || week.paid !== expectedPaid) {
+          throw serviceError('The balance changed. Refresh and review it before recording payment.', 409, 'balance_changed')
+        }
+        const owed = expectedEarned - expectedPaid
+        if (owed > 0) db.prepare('INSERT INTO allowance_payment(week_id,cents,recorded_at) VALUES(?,?,?)').run(weekId, owed, asIso(wallNow()))
+        db.exec('COMMIT')
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
     recordGuardianHeartbeat,
     getGuardianStatus,
     recordChromeExtensionHeartbeat,

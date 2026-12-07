@@ -22,6 +22,8 @@ const mutatingMethods = new Set([
   'startSession',
   'heartbeatSession',
   'skipSession',
+  'recordPayment',
+  'recordSchoolBonus',
   'cancelSession',
   'acknowledgeSession',
   'setDailyCompletion',

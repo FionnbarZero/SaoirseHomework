@@ -2,14 +2,12 @@
 
 ## Public entry page
 
-`https://saoirsequest.meghangames.com` is served by the Cloudflare Worker
-`meghangames-saoirsequest`, configured in `site/wrangler.jsonc`. It serves only
-public app information, `/privacy`, and `/terms`. The Open Homework Quest link
-leads to the existing Google IAP-protected Cloud Run URL; the public Worker has
-no data bindings, credentials, or proxy to private APIs. Unknown paths return 404.
+The student site at `https://saoirsequest.meghangames.com` serves the built app and allows shared homework and earnings access without Google sign-in. Anyone with its address can record student work. The separate `/parent/` entrance opens the existing IAP-protected Cloud Run app. Calendar events are shown on the protected family site.
 
-Deploy the entry page with `wrangler deploy --config site/wrangler.jsonc`.
-The custom domain is an entry page, not a hostname migration of the private app.
+1. Create a dedicated service account in the Saoirse project for the student gateway. Grant it IAP-secured Web App User on this Cloud Run service only. It needs no Firestore, Secret Manager, parent, or project-wide roles.
+2. Set `HOMEWORK_PUBLIC_GATEWAY_EMAIL` to that service account email on the existing Cloud Run service. Keep the family allowlist and IAP enabled. Deploy the backend before updating the Worker.
+3. Store that service account's JSON credential as the Cloudflare Worker secret `IAP_GATEWAY_CREDENTIAL` using `wrangler secret put IAP_GATEWAY_CREDENTIAL --config site/wrangler.jsonc`. Keep the credential out of the repository.
+4. Run `npm run build`, then `wrangler deploy --config site/wrangler.jsonc`. In a signed-out browser, verify homework, the week picker, and earnings. Verify Parent opens Google sign-in and calendar event details appear only at the family entrance.
 
 ## Private app
 

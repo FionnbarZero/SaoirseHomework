@@ -1,0 +1,13 @@
+.week-picker,.allowance-card select{font:inherit;color:inherit;background:white;border:1px solid #c5d0ca;border-radius:.5rem;padding:.4rem;max-width:100%}
+.pie-link{background:transparent;border:0;padding:0;color:inherit;cursor:pointer}
+.allowance-card{background:white;color:#293e39;padding:clamp(1rem,3vw,2rem);border-radius:1rem;margin-block:1rem}
+.allowance-card h1,.allowance-card h2{margin-block:1rem .5rem}
+.ledger-scroll{overflow-x:auto}
+.allowance-card table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.allowance-card th,.allowance-card td{text-align:left;padding:.65rem;border-bottom:1px solid #d8e2dc}
+.allowance-card li{padding-block:.25rem}
+@media (max-width:720px){
+  .sidebar .main-nav{overflow-x:auto;justify-content:flex-start}
+  .sidebar .main-nav .nav-item{flex:1 0 3.2rem;padding-inline:.3rem}
+  .topbar .week-picker{font-size:.8rem}
+}

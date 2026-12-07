@@ -17,7 +17,6 @@ import {
   Pause,
   Play,
   Plus,
-  RotateCcw,
   Settings2,
   ShieldCheck,
   Send,
@@ -33,7 +32,6 @@ import {
   isSchoolDay,
   DEFAULT_CLEVER_URL,
   OPTIONAL_ACTIVITIES,
-  OPTIONAL_SESSION_TOTAL,
   OPTIONAL_TARGETS,
   REQUIRED_ACTIVITIES,
   WEEKLY_REQUIRED_ACTIVITY_TOTAL,
@@ -49,10 +47,10 @@ import {
   getBrowserWeekContext,
   getFridayFunSummary,
   getToday,
-  getWeekLabel,
   earnedWeeklyMoneyCents,
   optionalActivitiesForDay,
-  optionalSessionKey,
+  parseDrill,
+  DRILL_BONUS_CENTS,
   progressForDay,
   type ActiveTimer,
   type ActivityConfiguration,
@@ -109,7 +107,6 @@ import {
   pollParentAuthorization,
   proofreadWriting,
   retrySentenceMeaning,
-  resetParentPreviewData,
   retryLiveGoogleDelivery,
   runLiveGoogleDelivery,
   runMockGoogleDelivery,
@@ -136,7 +133,9 @@ import {
   type WritingLogState,
 } from './service'
 
-type View = 'path' | 'day' | 'activities' | 'writing' | 'rewards' | 'parent' | 'session'
+import { AllowanceView, WeekPicker, useAllowance, ParentPayments, SchoolBonuses } from './Allowance'
+type View = 'path' | 'day' | 'activities' | 'writing' | 'rewards' | 'parent' | 'session' | 'earnings' | 'payments' | 'history'
+const parentEntrance = window.location.pathname === '/parent/'
 
 type MoneyBurst = {
   id: number
@@ -186,7 +185,9 @@ function loadSecurityStatus(): SecurityStatus | null {
 
 function App() {
   const [state, setState] = useState<AppState>(loadState)
-  const [view, setView] = useState<View>(state.activeTimer ? 'session' : 'path')
+  const [view, setView] = useState<View>(parentEntrance ? 'parent' : state.activeTimer ? 'session' : 'path')
+  const [historyId, setHistoryId] = useState('')
+  const allowance = useAllowance(state, view)
   const [selectedPlanDay, setSelectedDay] = useState<LocalDayName>(getToday)
   const selectedDay = isSchoolDay(selectedPlanDay) ? selectedPlanDay : 'Monday'
   const [serviceStatus, setServiceStatus] = useState<'connecting' | 'online' | 'offline'>('connecting')
@@ -209,8 +210,8 @@ function App() {
   const latestState = useRef(state)
   const heartbeatInFlight = useRef(false)
   const sessionWantsRunning = useRef(Boolean(state.activeTimer?.running))
-  const previousRequiredCompletionCount = useRef<number | null>(null)
-  const weeklyRequiredCompleted = completedWeeklyRequiredCount(state)
+  const previousEarnings = useRef<number | null>(null)
+  const weeklyEarnings = earnedWeeklyMoneyCents(state) + (state.weeklyBonusCents ?? 0)
 
   useEffect(() => {
     latestState.current = state
@@ -218,16 +219,16 @@ function App() {
 
   useEffect(() => {
     if (!hydrated) return
-    const previous = previousRequiredCompletionCount.current
+    const previous = previousEarnings.current
     if (previous === null) {
-      previousRequiredCompletionCount.current = weeklyRequiredCompleted
+      previousEarnings.current = weeklyEarnings
       return
     }
-    if (weeklyRequiredCompleted > previous) {
+    if (weeklyEarnings > previous) {
       setMoneyBurst({ id: Date.now() })
     }
-    previousRequiredCompletionCount.current = weeklyRequiredCompleted
-  }, [hydrated, weeklyRequiredCompleted])
+    previousEarnings.current = weeklyEarnings
+  }, [hydrated, weeklyEarnings])
 
   useEffect(() => {
     if (!moneyBurst) return
@@ -242,7 +243,7 @@ function App() {
         if (cancelled) return
         sessionWantsRunning.current = Boolean(storedState.activeTimer?.running)
         setState(storedState)
-        if (storedState.activeTimer) setView('session')
+        if (!parentEntrance && storedState.activeTimer) setView('session')
         setServiceMeta(meta)
         setServiceStatus('online')
         setHydrated(true)
@@ -341,7 +342,7 @@ function App() {
       .then(({ state: storedState, meta }) => {
         sessionWantsRunning.current = Boolean(storedState.activeTimer?.running)
         setState(storedState)
-        if (storedState.activeTimer) setView('session')
+        if (!parentEntrance && storedState.activeTimer) setView('session')
         setServiceMeta(meta)
         setServiceStatus('online')
         setSessionError('')
@@ -382,7 +383,11 @@ function App() {
         })
         setServiceMeta(response.meta)
         setServiceStatus('online')
-        if (!response.session && timer.kind === 'reward') {
+        if (!response.session && timer.kind !== 'reward') {
+          sessionWantsRunning.current = false
+          setView(current => current === 'session' ? 'path' : current)
+          setSessionError(timer.weekId !== response.state.weekContext.weekId ? 'The week ended. Choose a timer for the new week.' : '')
+        } else if (!response.session && timer.kind === 'reward') {
           sessionWantsRunning.current = false
           setView('rewards')
           setSessionError('No video started within two minutes, so your reward credit was returned.')
@@ -454,7 +459,8 @@ function App() {
   }, [serviceStatus, state.entered])
 
   const navigate = (next: View) => {
-    if (state.activeTimer && next !== 'session') {
+    if (next === 'parent' && !parentEntrance) { window.location.assign('/parent/'); return }
+    if (state.activeTimer && !['session','history','earnings','payments','parent'].includes(next)) {
       setView('session')
       return
     }
@@ -515,7 +521,7 @@ function App() {
     sessionStartInFlight.current = true
     try {
       await saveStateToService({ ...latestState.current, activeTimer: null })
-      const response = await startControlledSession(timer)
+      const response = await startControlledSession({...timer, weekId:state.weekContext.weekId})
       const wantsRunning = response.session?.managedChromeRequired ? Boolean(response.session.running) : true
       sessionWantsRunning.current = wantsRunning
       setState({
@@ -688,7 +694,7 @@ function App() {
     }
   }
 
-  if (!state.entered) {
+  if (!state.entered && view !== 'parent') {
     return (
       <>
       <EntryScreen
@@ -710,7 +716,7 @@ function App() {
       <>
       <RecoveryScreen
         status={recoveryStatus}
-        openParent={() => setView('parent')}
+        openParent={() => navigate('parent')}
       />
       <ProblemReporter screen="Recovery" day={selectedPlanDay} connection={serviceStatus} />
       </>
@@ -722,9 +728,12 @@ function App() {
       <ProblemReporter screen={view} day={selectedPlanDay} connection={serviceStatus} />
       <Sidebar view={view} navigate={navigate} rewardCount={state.rewardCredits.length} saveMessage={serviceStatus === 'offline' ? 'Not connected — changes cannot be saved' : serviceStatus === 'connecting' ? 'Checking saved progress…' : stateSaving || completionSaving ? 'Saving…' : 'Progress saved to your homework account'} />
       <main className="main-shell">
-        <Topbar state={state} serviceStatus={serviceStatus} saving={stateSaving || completionSaving} retry={reconnectService} celebrating={Boolean(moneyBurst)} />
+        <Topbar state={state} serviceStatus={serviceStatus} saving={stateSaving || completionSaving} retry={reconnectService} celebrating={Boolean(moneyBurst)}
+          weekPicker={<WeekPicker weeks={allowance.weeks} current={state.weekContext.weekId} selected={view === 'history' ? historyId : state.weekContext.weekId}
+            choose={id => {setHistoryId(id); navigate(id === state.weekContext.weekId ? 'path' : 'history')}}/>} openEarnings={() => navigate('earnings')}/>
         <CoinBurst burst={moneyBurst} />
         <div className="page-wrap">
+          {['history','earnings','payments'].includes(view) && <AllowanceView mode={view} report={allowance} historyId={historyId} back={() => navigate('path')}/>}
           {!browserBackupAvailable && <p role="status">Browser backup is unavailable. Stay online and wait for saving to finish before closing this tab.</p>}
           {sessionError && (
             <div className="session-error" role="alert">
@@ -752,6 +761,12 @@ function App() {
             />
           )}
           {view === 'rewards' && <RewardsView state={state} startTimer={startTimer} honorSystem={serviceMeta?.rewardMode === 'honor'} />}
+          {['path', 'day', 'activities'].includes(view) && (
+            <SchoolBonuses report={allowance} key={[state.weekContext.weekId, view, selectedPlanDay].join(':')} weekId={state.weekContext.weekId}
+              day={view === 'path' ? state.weekContext.localDay : selectedPlanDay} online={serviceStatus === 'online'}
+              onSaved={saved => setState(current => current.weekContext.weekId === saved.weekContext.weekId
+                ? {...current, weeklyBonusCents: saved.weeklyBonusCents} : current)}/>
+          )}
           {view === 'parent' && (
             <ParentRoute
               state={state}
@@ -838,6 +853,7 @@ function EntryScreen({
         </button>
         {error && <p className="entry-error" role="alert">{error}</p>}
         <p className="entry-note"><ShieldCheck size={14} /> Homework mode begins when you enter</p>
+        <a href="/parent/">Parent controls</a>
       </section>
     </main>
   )
@@ -848,6 +864,8 @@ function Sidebar({ view, navigate, rewardCount, saveMessage }: { view: View; nav
     { id: 'path', label: 'Home', icon: Home },
     { id: 'day', label: 'Daily plan', icon: Music2 },
     { id: 'activities', label: 'Activities', icon: Clock3 },
+    { id: 'earnings', label: 'Monthly earnings', icon: Star },
+    { id: 'payments', label: 'Weekly payments', icon: Check },
     { id: 'rewards', label: 'Rewards', icon: Gift },
   ]
   return (
@@ -875,13 +893,13 @@ function Sidebar({ view, navigate, rewardCount, saveMessage }: { view: View; nav
   )
 }
 
-function Topbar({ state, serviceStatus, saving, retry, celebrating }: { state: AppState; serviceStatus: 'connecting' | 'online' | 'offline'; saving: boolean; retry: () => void; celebrating: boolean }) {
+function Topbar({ state, serviceStatus, saving, retry, celebrating, weekPicker, openEarnings }: { state: AppState; serviceStatus: 'connecting' | 'online' | 'offline'; saving: boolean; retry: () => void; celebrating: boolean; weekPicker: React.ReactNode; openEarnings: () => void }) {
   const completedDays = DAYS.filter((day) => dayIsComplete(state, day)).length
   return (
     <header className="topbar">
       <div>
-        <p className="topbar-label">{state.weekContext.headStart ? 'UPCOMING WEEK' : 'WEEK OF'}</p>
-        <strong>{getWeekLabel(state.weekContext.weekId)}</strong>
+        <p className="topbar-label">WEEK OF</p>
+        {weekPicker}
       </div>
       <div className="topbar-actions">
         <span className={serviceStatus === 'online' ? 'connection connected' : 'connection'}>
@@ -889,7 +907,7 @@ function Topbar({ state, serviceStatus, saving, retry, celebrating }: { state: A
         </span>
         {serviceStatus === 'offline' && <button className="secondary-button" onClick={retry}>Retry</button>}
         <div className="week-score"><Trophy size={18} /> {completedDays}/5 days</div>
-        <WeeklyMoneyPie state={state} celebrating={celebrating} />
+        <button className="pie-link" onClick={openEarnings} aria-label="View monthly earnings"><WeeklyMoneyPie state={state} celebrating={celebrating} /></button>
         <button className="avatar" aria-label="Saoirse’s profile">S</button>
       </div>
     </header>
@@ -900,12 +918,13 @@ function WeeklyMoneyPie({ state, celebrating }: { state: AppState; celebrating: 
   const completed = completedWeeklyRequiredCount(state)
   const earnedCents = earnedWeeklyMoneyCents(state)
   const progress = WEEKLY_REQUIRED_ACTIVITY_TOTAL > 0 ? completed / WEEKLY_REQUIRED_ACTIVITY_TOTAL : 0
-  const earned = `$${(earnedCents / 100).toFixed(2)}`
+  const bonus = state.weeklyBonusCents ?? 0
+  const earned = `$${((earnedCents + bonus) / 100).toFixed(2)}`
   return (
     <div
       className={`weekly-money ${celebrating ? 'celebrating' : ''}`}
       role="progressbar"
-      aria-label={`Weekly money earned: ${earned} of $20.00`}
+      aria-label={`Weekly earnings ${earned}, including $${(bonus / 100).toFixed(2)} in bonuses`}
       aria-valuemin={0}
       aria-valuemax={WEEKLY_REQUIRED_REWARD_CENTS}
       aria-valuenow={earnedCents}
@@ -914,7 +933,7 @@ function WeeklyMoneyPie({ state, celebrating }: { state: AppState; celebrating: 
       <div className="money-pie" style={{ '--money-progress': `${progress * 360}deg` } as React.CSSProperties}>
         <div><span aria-hidden="true">💵</span><strong>{earned}</strong></div>
       </div>
-      <div className="money-pie-copy"><small>WEEKLY MONEY</small><strong>{completed}/{WEEKLY_REQUIRED_ACTIVITY_TOTAL} · $20 GOAL</strong></div>
+      <div className="money-pie-copy"><small>CURRENT WEEK</small><strong>{completed}/{WEEKLY_REQUIRED_ACTIVITY_TOTAL} · $20 GOAL</strong></div>
     </div>
   )
 }
@@ -956,7 +975,7 @@ function PathView({ state, selectedDay, openDay, startTimer }: { state: AppState
         </div>
         <div className="bank-card compact">
           <span className="bank-icon"><Star size={20} fill="currentColor" /></span>
-          <div><small>WEEKLY PRACTICE</small><strong>{optionalTotal} <span>/ {OPTIONAL_SESSION_TOTAL} banked</span></strong></div>
+          <div><small>WEEKLY PRACTICE</small><strong>{optionalTotal} <span>sessions banked</span></strong></div>
         </div>
       </div>
 
@@ -988,7 +1007,7 @@ function PathView({ state, selectedDay, openDay, startTimer }: { state: AppState
                 </span>
                 <span className="day-copy">
                   <span className="day-title-row"><strong>{day === 'Friday' ? 'Friday Fun!' : day}</strong>{isToday && <b>TODAY</b>}</span>
-                  <small>{!progress ? `Optional practice · ${optionalTotal}/${OPTIONAL_SESSION_TOTAL} banked this week` : complete ? 'Quest complete!' : `${progress.percent}% complete · ${progress.optional}/${progress.optionalTarget} practice`}</small>
+                  <small>{!progress ? `Optional practice · ${optionalTotal} banked this week` : complete ? 'Quest complete!' : `${progress.percent}% complete · ${progress.optional}/${progress.optionalTarget} practice`}</small>
                   {progress && <span className="mini-progress"><span style={{ width: `${progress.percent}%` }} /></span>}
                 </span>
                 <ChevronRight size={20} />
@@ -1134,6 +1153,9 @@ function DayView({
 }
 
 function CalendarSchedule({ context, day }: { context: WeekContext; day: LocalDayName }) {
+  if (window.location.hostname === 'saoirsequest.meghangames.com') {
+    return <section className="calendar-schedule"><h2>Family calendar</h2><a href="https://saoirse-homework-417461782805.us-west1.run.app/">View the private family schedule</a></section>
+  }
   const { dateId, calendarWeekId } = calendarDayForPlan(context, day)
   // A new date gets fresh state, so failed loads cannot display another day's events.
   return <CalendarScheduleDate key={`${dateId}:${context.timeZone}`} weekId={calendarWeekId} dateId={dateId} day={day} timeZone={context.timeZone} />
@@ -1256,99 +1278,33 @@ function FridayFunView({
   )
 }
 
-function DrillOptions({ state, day, startTimer }: {
-  state: AppState
-  day: LocalDayName
-  startTimer: (timer: ActiveTimer) => void
-}) {
-  const available = optionalActivitiesForDay(day)
-  return <section className="drill-options" aria-label="Music and drill options">
-    <p className="drill-intro">Pick one activity for each drill. Each choice opens its 20-minute timer. Track your weekly sessions on Home or Activities.</p>
-    {[1, 2].map((drill) => <details className="drill-group" key={drill} open>
-      <summary>Drill {drill} Options <ChevronRight size={18} /></summary>
-      <div className="drill-choice-grid">
-        {OPTIONAL_ACTIVITIES.map((activity) => {
-          const next = Array.from({ length: activity.sessions }, (_, index) => index)
-            .find((index) => !state.optionalCompleted.includes(optionalSessionKey(activity.id, index)))
-          const scheduled = available.some((choice) => choice.id === activity.id)
-          const disabled = next === undefined || !scheduled
-          return <button className="drill-choice" key={activity.id} disabled={disabled} onClick={() => {
-            if (next === undefined || !scheduled) return
-            startTimer({ kind: 'optional', activityId: activity.id, sessionKey: optionalSessionKey(activity.id, next),
-              label: `${activity.title} · Session ${next + 1}`, totalSeconds: activity.minutes * 60,
-              remainingSeconds: activity.minutes * 60, running: true })
-          }}>
-            <span className="large-activity-icon" aria-hidden="true">{activity.icon}</span>
-            <strong>{activity.title}</strong>
-            <small>{next === undefined ? 'All sessions complete' : !scheduled ? 'Available Sunday–Thursday' : `${activity.minutes} min · Start session ${next + 1}`}</small>
-            {!disabled && <Play size={15} aria-hidden="true" />}
-          </button>
-        })}
-      </div>
-    </details>)}
-  </section>
+type PracticeProps = { state: AppState; day: LocalDayName; startTimer: (timer: ActiveTimer) => void }
+function PracticeButtons({ state, day, startTimer, slot }: PracticeProps & { slot: string }) {
+  const prefix = `drill:${day}:${slot}:`
+  const done = slot !== 'extra' && state.optionalCompleted.find(key => key.startsWith(prefix))
+  if (done) return <p>✓ {OPTIONAL_ACTIVITIES.find(item => item.id === parseDrill(done)?.activityId)?.title} complete</p>
+  return <div className="drill-choice-grid">{optionalActivitiesForDay(day).map(activity =>
+    <button className="drill-choice" key={activity.id} onClick={() => startTimer({
+      kind:'optional', activityId:activity.id, sessionKey:prefix + activity.id + (slot === 'extra' ? ':' + crypto.randomUUID() : ''),
+      label:activity.title, totalSeconds:activity.minutes*60, remainingSeconds:activity.minutes*60, running:true
+    })}><span aria-hidden="true">{activity.icon}</span><strong>{activity.title}</strong><small>{activity.minutes} min · +${(DRILL_BONUS_CENTS / 100).toFixed(2)}</small></button>
+  )}</div>
 }
-
-function PracticeChoices({
-  state,
-  day,
-  startTimer,
-}: {
-  state: AppState
-  day: LocalDayName
-  startTimer: (timer: ActiveTimer) => void
-}) {
-  const headStart = state.weekContext.headStart && day === 'Sunday'
-  const weekend = !isSchoolDay(day)
-  const remaining = isSchoolDay(day) ? Math.max(0, OPTIONAL_TARGETS[day] - state.optionalCompleted.length) : 0
-  return (
-    <section className="daily-practice" aria-labelledby="practice-heading">
-      {headStart && (
-        <div className="head-start-note">
-          <span><Sparkles size={22} /></span>
-          <div><small>SUNDAY · AFTER 4:00 A.M.</small><strong>Your upcoming practice bank is open.</strong><p>Only optional practice is available today. Everything you finish counts toward next week.</p></div>
-        </div>
-      )}
-      <div className="page-heading split-heading">
-        <div>
-          <p className="eyebrow">WEEKLY MUSIC & DRILLS</p>
-          <h2 id="practice-heading">Activities tracker</h2>
-          <p>{headStart ? `Bank sessions early for the week of ${getWeekLabel(state.weekContext.weekId)}.` : weekend ? 'Practice is optional today—there is no daily session target.' : remaining > 0 ? `Choose ${remaining} more ${remaining === 1 ? 'session' : 'sessions'} to reach ${day}’s practice target.` : `${day}’s practice target is complete. You can bank more for later in the week.`}</p>
-          <p>Pick any unfinished session below. Every session counts toward your weekly total.</p>
-        </div>
-        <div className="big-score"><strong>{state.optionalCompleted.length}</strong><span>of {OPTIONAL_SESSION_TOTAL}<br />banked</span></div>
-      </div>
-      <div className="practice-grid">
-        {OPTIONAL_ACTIVITIES.map((activity) => {
-          const scheduled = optionalActivitiesForDay(day).some((choice) => choice.id === activity.id)
-          const completedCount = Array.from({ length: activity.sessions }).filter((_, index) => state.optionalCompleted.includes(optionalSessionKey(activity.id, index))).length
-          return (
-            <article className={`practice-card practice-${activity.id}`} key={activity.id}>
-              <div className="practice-top"><span className="large-activity-icon">{activity.icon}</span><span className="duration"><Clock3 size={14} /> {activity.minutes} min</span></div>
-              <h3>{activity.title}</h3>
-              <p>{activity.detail}</p>
-              <div className="segments" aria-label={`${completedCount} of ${activity.sessions} sessions complete`}>
-                {Array.from({ length: activity.sessions }).map((_, index) => {
-                  const key = optionalSessionKey(activity.id, index)
-                  const done = state.optionalCompleted.includes(key)
-                  return (
-                    <button key={key} className={done ? 'segment done' : 'segment'} disabled={done || !scheduled} aria-label={`${activity.title}, session ${index + 1}${done ? ', complete' : !scheduled ? ', available Sunday through Thursday' : ', start'}`} title={done ? 'Session complete' : !scheduled ? 'Available Sunday–Thursday' : `Start ${activity.title}, session ${index + 1}`} onClick={() => startTimer({
-                      kind: 'optional', activityId: activity.id, sessionKey: key,
-                      label: `${activity.title} · Session ${index + 1}`,
-                      totalSeconds: activity.minutes * 60, remainingSeconds: activity.minutes * 60, running: true,
-                    })}>
-                      {done ? <Check size={17} /> : <span>{index + 1}</span>}
-                    </button>
-                  )
-                })}
-              </div>
-              <small className="card-foot">{completedCount === activity.sessions ? 'All sessions banked' : `${activity.sessions - completedCount} left this week`}</small>
-            </article>
-          )
-        })}
-      </div>
-    </section>
-  )
+function DrillOptions(props: PracticeProps) {
+  return <section className="drill-options" aria-label="Daily practice">{['1','2'].map(slot => <details className="drill-group" key={slot} open>
+    <summary>Music Choice {slot}<ChevronRight size={18}/></summary><PracticeButtons {...props} slot={slot}/>
+  </details>)}</section>
+}
+function PracticeChoices(props: PracticeProps) {
+  return <section className="daily-practice"><h2>Activities tracker</h2><DrillOptions {...props}/>
+    <details className="drill-group"><summary>Extra practice</summary><PracticeButtons {...props} slot="extra"/></details>
+    <h3>Recorded this week</h3>
+    {props.state.optionalCompleted.length === 0 ? <p>Choose a drill to start your first session.</p> : <ul>{props.state.optionalCompleted.map(key => {
+      const drill = parseDrill(key)
+      const title = OPTIONAL_ACTIVITIES.find(item => item.id === (drill?.activityId ?? key.split(':')[0]))?.title
+      return <li key={key}>{drill ? drill.day + ' · ' + (drill.slot === 'extra' ? 'Extra practice' : 'Music Choice ' + drill.slot) : 'Earlier practice'} · {title}</li>
+    })}</ul>}
+  </section>
 }
 
 function WritingAccuracyGraph({ points }: { points: number[] }) {
@@ -2970,24 +2926,15 @@ function ParentView({
       setConfigurationMessage(error instanceof Error ? error.message : 'The reward credit could not be added.')
     }
   }
-  const reset = async () => {
-    if (!window.confirm('Reset all homework progress in this account? This cannot be undone.')) return
-    try {
-      await reauthorize()
-      const response = await resetParentPreviewData()
-      setState(response.state)
-    } catch (error) {
-      setConfigurationMessage(error instanceof Error ? error.message : 'Preview data could not be reset.')
-    }
-  }
   return (
     <section className="page parent-page">
       <div className="page-heading split-heading">
         <div><p className="eyebrow">PARENT DASHBOARD · AUTHORIZED</p><h2>See what’s happening.</h2><p>{authorization.mode === 'google' ? 'Authorized with your parent Google account. Use a separate Chrome profile for Saoirse; anyone using your signed-in profile has parent access.' : 'This short-lived session was approved by macOS. Sensitive actions ask again.'}</p></div>
         {authorization.mode === 'google' ? <span className="admin-pill">{authorization.accountEmail}</span> : <button className="admin-pill" onClick={() => { void lockParent() }}><CircleUserRound size={20} /><span><small>SESSION EXPIRES</small><strong>{authorization.expiresAt ? new Date(authorization.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Soon'} · Lock</strong></span></button>}
       </div>
+      <ParentPayments/>
       <div className="parent-stats">
-        <div><small>WEEKLY PRACTICE</small><strong>{state.optionalCompleted.length}<span>/{OPTIONAL_SESSION_TOTAL}</span></strong></div>
+        <div><small>WEEKLY PRACTICE</small><strong>{state.optionalCompleted.length}<span> sessions</span></strong></div>
         <div><small>REWARD CREDITS</small><strong>{state.rewardCredits.length}</strong></div>
         <div><small>PRACTICE TYPES</small><strong>{OPTIONAL_ACTIVITIES.length}</strong></div>
         <div><small>GUARDIAN</small><strong className={state.guardianConnected ? 'status-good' : 'status-warn'}>{state.guardianConnected ? 'Connected' : 'Not linked'}</strong></div>
@@ -3038,13 +2985,13 @@ function ParentView({
         </div>
         <div className="calendar-parent-content">
           <div className="calendar-readiness">
-            <div><span className={calendarStatus?.configured ? 'dot good' : 'dot'} /><span><strong>Desktop OAuth setup</strong><small>{calendarStatus?.configured ? 'Ready for the selected account' : 'Add a Google Desktop OAuth client to the local setup'}</small></span></div>
+            <div><span className={calendarStatus?.configured ? 'dot good' : 'dot'} /><span><strong>Google Calendar setup</strong><small>{calendarStatus?.configured ? 'Ready for the selected account' : 'Configure the Google Calendar client'}</small></span></div>
             <div><span className={calendarStatus?.connected ? 'dot good' : 'dot'} /><span><strong>Calendar connection</strong><small>{calendarStatus?.connected ? calendarStatus.accountEmail : calendarStatus?.expectedAccountEmail || 'Expected account is stored only in local configuration'}</small></span></div>
             <div><span className="dot good" /><span><strong>Permission</strong><small>View calendar events only · no editing or deletion</small></span></div>
           </div>
           <div className="calendar-parent-actions">
             {!calendarStatus?.connected ? (
-              <button className="primary-button" onClick={authorizeCalendar} disabled={calendarBusy || serviceStatus !== 'online' || !calendarStatus?.configured}><CalendarDays size={16} /> {calendarBusy ? 'Working…' : 'Connect Google Calendar'}</button>
+              <button className="primary-button" onClick={authorizeCalendar} disabled={calendarBusy || serviceStatus !== 'online' || !calendarStatus?.configured}><CalendarDays size={16} /> {calendarBusy ? 'Working…' : calendarStatus?.reconnectRequired ? 'Reconnect Google Calendar' : 'Connect Google Calendar'}</button>
             ) : (
               <button className="text-button danger" onClick={revokeCalendar} disabled={calendarBusy}><X size={16} /> Disconnect Calendar</button>
             )}
@@ -3274,7 +3221,6 @@ function ParentView({
           </div>
         )}
       </div>
-      <div className="danger-zone"><div><strong>Preview data</strong><p>Clear local progress and return to a fresh week.</p></div><button className="danger-button" onClick={reset}><RotateCcw size={16} /> Reset preview</button></div>
     </section>
   )
 }

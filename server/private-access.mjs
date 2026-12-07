@@ -34,6 +34,10 @@ export function createPrivateAccess(options = {}) {
   }
   const parents = new Set(String(env.HOMEWORK_PARENT_EMAILS ?? '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean))
   if (iap && (!parents.size || [...parents].some(email => !emails.has(email)))) throw new Error('Google IAP requires parent accounts within the app allowlist')
+  const gateway = iap && String(env.HOMEWORK_PUBLIC_GATEWAY_EMAIL || '').toLowerCase().trim()
+  if (gateway && (!/^[a-z0-9.-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(gateway) || emails.has(gateway))) {
+    throw new Error('Use a dedicated homework gateway service account outside the family allowlist')
+  }
   const keys = options.keys ?? createRemoteJWKSet(new URL(iap ? 'https://www.gstatic.com/iap/verify/public_key-jwk' : new URL('/cdn-cgi/access/certs', team)), { timeoutDuration: 5000 })
 
   return {
@@ -59,13 +63,14 @@ export function createPrivateAccess(options = {}) {
         throw denied()
       }
       const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
-      if (!emails.has(email)) throw denied('This account is not allowed to use the private app.', 403)
+      const publicHomework = Boolean(gateway && gateway === email)
+      if (!publicHomework && !emails.has(email)) throw denied('This account is not allowed to use the private app.', 403)
       const now = (options.currentDate?.getTime() ?? Date.now()) / 1000
       if (payload.iat > now + 5 || payload.exp <= payload.iat) throw denied()
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers.origin !== site.origin) {
         throw denied('Open the private homework website before making changes.', 403)
       }
-      return { email, subject: payload.sub, ...(iap ? { role: parents.has(email) ? 'parent' : 'child' } : {}) }
+      return { email, subject: payload.sub, ...(iap ? { role: publicHomework ? 'public-homework' : parents.has(email) ? 'parent' : 'child' } : {}) }
     },
   }
 }

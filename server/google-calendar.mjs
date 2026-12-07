@@ -145,6 +145,7 @@ export function createGoogleCalendarIntegration(options) {
   let accessTokenCache = null
   let lastSyncedAt = null
   let lastError = null
+  let reconnectRequired = false
 
   const configured = Boolean(clientId && redirectUri && normalizedExpectedEmail && keychain?.available)
 
@@ -161,7 +162,8 @@ export function createGoogleCalendarIntegration(options) {
     const isConnected = await connected()
     return {
       configured,
-      connected: isConnected,
+      connected: isConnected && !reconnectRequired,
+      reconnectRequired,
       ...(includeAccount ? {
         expectedAccountEmail: normalizedExpectedEmail || null,
         accountEmail: isConnected ? normalizedExpectedEmail : null,
@@ -235,6 +237,8 @@ export function createGoogleCalendarIntegration(options) {
     const refreshToken = String(tokenBody.refresh_token ?? existingRefreshToken ?? '')
     if (!refreshToken) throw calendarError('Google did not return an offline refresh token. Remove this app from Google Account access and try again.', 'calendar_refresh_token_missing')
     await keychain.setRefreshToken(refreshToken)
+    reconnectRequired = false
+    weekCache.clear()
     accessTokenCache = {
       token: tokenBody.access_token,
       expiresAt: now().getTime() + Math.max(60, Number(tokenBody.expires_in) || 3600) * 1000 - 30_000,
@@ -259,12 +263,20 @@ export function createGoogleCalendarIntegration(options) {
     })
     const body = await responseBody(response)
     if (!response.ok || !body?.access_token) {
-      throw calendarError(apiMessage(body, 'Google Calendar authorization needs to be renewed.'), 'calendar_refresh_failed', 401)
+      if (body?.error === 'invalid_grant') {
+        reconnectRequired = true
+        throw calendarError('Google Calendar permission has expired or was revoked. Reconnect the calendar in Parent controls.', 'calendar_reconnect_required', 401)
+      }
+      if (body?.error === 'invalid_client' || body?.error === 'unauthorized_client') {
+        throw calendarError('The Google Calendar app credentials need updating before it can reconnect.', 'calendar_client_invalid', 503)
+      }
+      throw calendarError('Google Calendar could not renew its connection. Try again shortly.', 'calendar_refresh_failed', 503)
     }
     accessTokenCache = {
       token: body.access_token,
       expiresAt: now().getTime() + Math.max(60, Number(body.expires_in) || 3600) * 1000 - 30_000,
     }
+    reconnectRequired = false
     return accessTokenCache.token
   }
 
@@ -310,6 +322,7 @@ export function createGoogleCalendarIntegration(options) {
       await fetchImpl(`${REVOKE_ENDPOINT}?token=${encodeURIComponent(refreshToken)}`, { method: 'POST' }).catch(() => {})
     }
     await keychain.deleteRefreshToken()
+    reconnectRequired = false
     accessTokenCache = null
     weekCache.clear()
     lastSyncedAt = null

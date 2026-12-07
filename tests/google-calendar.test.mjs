@@ -105,3 +105,23 @@ test('Calendar week expands recurring events and returns only schedule fields', 
   assert.equal(calendarUrl.searchParams.get('orderBy'), 'startTime')
   assert.match(calendarUrl.searchParams.get('fields'), /^items\(/)
 })
+
+test('expired consent prompts reconnection and a replacement token restores the schedule', async () => {
+  const keychain = memoryKeychain()
+  await keychain.setRefreshToken('expired')
+  const calendar = createGoogleCalendarIntegration({
+    keychain, clientId: 'client', redirectUri: 'http://localhost/callback', expectedEmail: 'student@example.test',
+    fetch: async (url, options) => {
+      if (String(url).includes('oauth2.googleapis.com/token')) {
+        return options.body.get('refresh_token') === 'expired'
+          ? Response.json({error:'invalid_grant'}, {status:400})
+          : Response.json({access_token:'new', expires_in:3600})
+      }
+      return Response.json({items:[]})
+    },
+  })
+  await assert.rejects(calendar.listWeek('2026-12-07'), {code:'calendar_reconnect_required'})
+  assert.equal((await calendar.getStatus()).connected, false)
+  await keychain.setRefreshToken('new')
+  assert.equal((await calendar.listWeek('2026-12-07')).status.reconnectRequired, false)
+})

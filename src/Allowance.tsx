@@ -94,34 +94,6 @@ export function WeekPicker({weeks, current, selected, choose}: {
   </select>
 }
 
-function Payments({weeks, pay, busy}: {weeks: Week[]; pay?: (week: Week) => void; busy?: boolean}) {
-  return <div className="ledger-scroll"><table><thead><tr><th>Week of</th><th>Earned</th><th>Paid</th><th>Still owed</th>{pay && <th>Payment</th>}</tr></thead>
-    <tbody>{weeks.map(w => {
-      const earned = w.required + w.bonus
-      const owed = Math.max(0, earned - w.paid)
-      return <tr key={w.id}><th>{dateLabel(w.id)}</th><td>{money(earned)}</td><td>{money(w.paid)}</td><td>{money(owed)}</td>
-        {pay && <td>{owed > 0 ? <button className="secondary-button" disabled={busy} onClick={() => pay(w)}>Mark {money(owed)} paid</button> : 'Settled'}</td>}</tr>
-    })}</tbody></table></div>
-}
-
-export function ParentPayments() {
-  const report = useAllowance(null, 'parent')
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  async function pay(week: Week) {
-    const earned = week.required + week.bonus
-    if (busy || !window.confirm('Record ' + money(earned - week.paid) + ' as paid for the week of ' + dateLabel(week.id) + '? This payment is permanent.')) return
-    setBusy(true)
-    try {
-      await request('/api/parent/payments', { method: 'POST', body: JSON.stringify({weekId: week.id, expectedEarned: earned, expectedPaid: week.paid}) })
-      setNotice('Payment recorded.')
-    } catch (e) { setNotice(e instanceof Error ? e.message : 'Could not record payment.') }
-    finally { setBusy(false); report.refresh() }
-  }
-  return <section className="allowance-card"><h2>Weekly payments</h2><p>Record money already given to Saoirse. Later earnings appear under Still owed.</p>
-    <ReportStatus report={report}/><Payments weeks={report.weeks} busy={busy || report.loading || Boolean(report.error)} pay={pay}/><p role="status">{notice}</p></section>
-}
-
 function ReportStatus({report}: {report: ReturnType<typeof useAllowance>}) {
   if (report.error) return <p role="alert">{report.error} <button onClick={report.refresh}>Retry</button></p>
   return report.loading ? <p role="status">Loading saved weeks…</p> : null
@@ -148,10 +120,10 @@ function Monthly({weeks}: {weeks: Week[]}) {
       <td>{money(d.required)}</td><td>{money(d.bonus)}</td><td>{money(d.required+d.bonus)}</td></tr>)}</tbody></table></div> : <p>No earnings recorded this month.</p>}</>
 }
 
-export function AllowanceView({mode, report, historyId, back}: {mode:string; report: ReturnType<typeof useAllowance>; historyId:string; back:()=>void}) {
+export function AllowanceView({mode, report, historyId, back}: {mode:'history' | 'earnings'; report: ReturnType<typeof useAllowance>; historyId:string; back:()=>void}) {
   const week = report.weeks.find(w => w.id === historyId)
   return <section className="page allowance-card"><button className="secondary-button" onClick={back}>Back to current week</button>
-    <h1>{mode === 'history' ? 'Week of ' + dateLabel(historyId) : mode === 'earnings' ? 'Monthly earnings' : 'Weekly payments'}</h1>
+    <h1>{mode === 'history' ? 'Week of ' + dateLabel(historyId) : 'Monthly earnings'}</h1>
     <ReportStatus report={report}/>
     {mode === 'history' && week && <><p>Saved week · Read only · Required {money(week.required)} · Bonuses {money(week.bonus)}</p>
       {[...PLAN_DAYS, 'Earlier practice'].map(day => {
@@ -160,6 +132,5 @@ export function AllowanceView({mode, report, historyId, back}: {mode:string; rep
         return <section key={day}><h2>{day}</h2>{entries.length ? <ul>{entries.map((e,i) => <li key={i}>{e.label} · {money(e.cents)}</li>)}</ul> : <p>No activities recorded.</p>}</section>
       })}</>}
     {mode === 'earnings' && <Monthly weeks={report.weeks}/>}
-    {mode === 'payments' && <><Payments weeks={report.weeks}/><p><a href="/parent/">Open Parent controls to record a payment</a></p></>}
   </section>
 }

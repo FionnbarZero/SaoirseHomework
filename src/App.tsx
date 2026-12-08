@@ -133,8 +133,8 @@ import {
   type WritingLogState,
 } from './service'
 
-import { AllowanceView, WeekPicker, useAllowance, ParentPayments, SchoolBonuses } from './Allowance'
-type View = 'path' | 'day' | 'activities' | 'writing' | 'rewards' | 'parent' | 'session' | 'earnings' | 'payments' | 'history'
+import { AllowanceView, WeekPicker, useAllowance, SchoolBonuses } from './Allowance'
+type View = 'path' | 'day' | 'activities' | 'writing' | 'rewards' | 'parent' | 'session' | 'earnings' | 'history'
 const parentEntrance = window.location.pathname === '/parent/'
 
 type MoneyBurst = {
@@ -460,7 +460,7 @@ function App() {
 
   const navigate = (next: View) => {
     if (next === 'parent' && !parentEntrance) { window.location.assign('/parent/'); return }
-    if (state.activeTimer && !['session','history','earnings','payments','parent'].includes(next)) {
+    if (state.activeTimer && !['session','history','earnings','parent'].includes(next)) {
       setView('session')
       return
     }
@@ -733,7 +733,7 @@ function App() {
             choose={id => {setHistoryId(id); navigate(id === state.weekContext.weekId ? 'path' : 'history')}}/>} openEarnings={() => navigate('earnings')}/>
         <CoinBurst burst={moneyBurst} />
         <div className="page-wrap">
-          {['history','earnings','payments'].includes(view) && <AllowanceView mode={view} report={allowance} historyId={historyId} back={() => navigate('path')}/>}
+          {(view === 'history' || view === 'earnings') && <AllowanceView mode={view} report={allowance} historyId={historyId} back={() => navigate('path')}/>}
           {!browserBackupAvailable && <p role="status">Browser backup is unavailable. Stay online and wait for saving to finish before closing this tab.</p>}
           {sessionError && (
             <div className="session-error" role="alert">
@@ -865,7 +865,6 @@ function Sidebar({ view, navigate, rewardCount, saveMessage }: { view: View; nav
     { id: 'day', label: 'Daily plan', icon: Music2 },
     { id: 'activities', label: 'Activities', icon: Clock3 },
     { id: 'earnings', label: 'Monthly earnings', icon: Star },
-    { id: 'payments', label: 'Weekly payments', icon: Check },
     { id: 'rewards', label: 'Rewards', icon: Gift },
   ]
   return (
@@ -2932,7 +2931,6 @@ function ParentView({
         <div><p className="eyebrow">PARENT DASHBOARD · AUTHORIZED</p><h2>See what’s happening.</h2><p>{authorization.mode === 'google' ? 'Authorized with your parent Google account. Use a separate Chrome profile for Saoirse; anyone using your signed-in profile has parent access.' : 'This short-lived session was approved by macOS. Sensitive actions ask again.'}</p></div>
         {authorization.mode === 'google' ? <span className="admin-pill">{authorization.accountEmail}</span> : <button className="admin-pill" onClick={() => { void lockParent() }}><CircleUserRound size={20} /><span><small>SESSION EXPIRES</small><strong>{authorization.expiresAt ? new Date(authorization.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Soon'} · Lock</strong></span></button>}
       </div>
-      <ParentPayments/>
       <div className="parent-stats">
         <div><small>WEEKLY PRACTICE</small><strong>{state.optionalCompleted.length}<span> sessions</span></strong></div>
         <div><small>REWARD CREDITS</small><strong>{state.rewardCredits.length}</strong></div>

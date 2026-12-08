@@ -1,5 +1,13 @@
 # Permanent Chromebook deployment
 
+## Weekly Payments page removal — December 8, 2026
+
+The Weekly Payments page, its navigation item, and the payment section inside
+Parent controls were removed at the user's request. Monthly earnings, the week
+picker, and archived activity records remain available. Existing payment data,
+storage, and API authorization are unchanged. This release requires no database
+migration or changes to hosting access.
+
 ## Public entry page
 
 The student site at `https://saoirsequest.meghangames.com` serves the built app and allows shared homework and earnings access without Google sign-in. Anyone with its address can record student work. The separate `/parent/` entrance opens the existing IAP-protected Cloud Run app. Calendar events are shown on the protected family site.

@@ -159,6 +159,45 @@ test('the seven-day plan keeps weekends practice-only and reading Monday through
   assert.deepEqual(activeRequiredActivities('Sunday'), [])
 })
 
+test('banked weekend practice does not count toward daily homework progress', () => {
+  const state = structuredClone(defaultState)
+  state.optionalCompleted = [
+    'drill:Saturday:1:voena', 'drill:Saturday:2:voena',
+    'drill:Sunday:1:voena', 'drill:Sunday:2:voena',
+  ]
+  for (const day of DAYS) {
+    const progress = progressForDay(state, day)
+    assert.equal(progress.percent, 0, day)
+    assert.equal(progress.homeworkComplete, false, day)
+    assert.equal(progress.required, 0, day)
+  }
+})
+
+test('homework progress uses only the selected day and ignores music and sports practice', () => {
+  const state = structuredClone(defaultState)
+  state.requiredByDay.Monday = ['mandarin', 'math', 'science']
+  state.requiredByDay.Tuesday = ['math']
+  for (const sessions of [[], ['drill:Monday:1:voena', 'drill:Tuesday:2:volleyball'], Array.from({length: 20}, (_, i) => `session:${i}`)]) {
+    state.optionalCompleted = sessions
+    assert.equal(progressForDay(state, 'Monday').percent, 50)
+    assert.equal(progressForDay(state, 'Tuesday').percent, 17)
+    assert.equal(progressForDay(state, 'Wednesday').percent, 0)
+  }
+})
+
+test('completed homework reaches 100 percent without changing existing quest unlock rules', () => {
+  const state = structuredClone(defaultState)
+  for (const day of DAYS) {
+    state.requiredByDay[day] = activeRequiredActivities(day).map(activity => activity.id)
+    assert.equal(progressForDay(state, day).percent, 100)
+    assert.equal(progressForDay(state, day).homeworkComplete, true)
+    assert.equal(dayIsComplete(state, day), false)
+  }
+  const summary = getFridayFunSummary(state)
+  assert.equal(summary.days.every(day => day.homeworkComplete), true)
+  assert.equal(summary.unlocked, false)
+})
+
 test('a day needs required work and its cumulative practice target', () => {
   const mondayRequired = activeRequiredActivities('Monday').map((activity) => activity.id)
   const state: AppState = {

@@ -666,7 +666,8 @@ export function progressForDay(state: AppState, day: DayName) {
     requiredTotal,
     optional,
     optionalTarget: OPTIONAL_TARGETS[day],
-    percent: Math.round(((required + optional) / (requiredTotal + OPTIONAL_TARGETS[day])) * 100),
+    homeworkComplete: requiredTotal > 0 && required === requiredTotal,
+    percent: requiredTotal > 0 ? Math.round((required / requiredTotal) * 100) : 0,
   }
 }
 
@@ -677,6 +678,7 @@ export function getFridayFunSummary(state: AppState) {
       day,
       completed,
       total: activeRequiredActivities(day).length,
+      homeworkComplete: progressForDay(state, day).homeworkComplete,
       questComplete: dayIsComplete(state, day),
     }
   })

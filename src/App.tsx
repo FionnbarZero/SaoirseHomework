@@ -888,7 +888,7 @@ function Sidebar({ view, navigate, saveMessage }: { view: View; navigate: (view:
 }
 
 function Topbar({ state, serviceStatus, saving, retry, celebrating, weekPicker, openEarnings }: { state: AppState; serviceStatus: 'connecting' | 'online' | 'offline'; saving: boolean; retry: () => void; celebrating: boolean; weekPicker: React.ReactNode; openEarnings: () => void }) {
-  const completedDays = DAYS.filter((day) => dayIsComplete(state, day)).length
+  const completedDays = DAYS.filter((day) => progressForDay(state, day).homeworkComplete).length
   return (
     <header className="topbar">
       <div>
@@ -900,7 +900,7 @@ function Topbar({ state, serviceStatus, saving, retry, celebrating, weekPicker, 
           <span /> {serviceStatus === 'online' ? saving ? 'Saving…' : 'Saved online' : serviceStatus === 'connecting' ? 'Connecting…' : 'Not connected'}
         </span>
         {serviceStatus === 'offline' && <button className="secondary-button" onClick={retry}>Retry</button>}
-        <div className="week-score"><Trophy size={18} /> {completedDays}/5 days</div>
+        <div className="week-score"><Trophy size={18} /> {completedDays}/5 homework days</div>
         <button className="pie-link" onClick={openEarnings} aria-label="View monthly earnings"><WeeklyMoneyPie state={state} celebrating={celebrating} /></button>
         <button className="avatar" aria-label="Saoirse’s profile">S</button>
       </div>
@@ -988,7 +988,7 @@ function PathView({ state, selectedDay, openDay, startTimer }: { state: AppState
           <div className="journey-line" aria-hidden="true" />
           {PLAN_DAYS.map((day, index) => {
             const progress = isSchoolDay(day) ? progressForDay(state, day) : null
-            const complete = isSchoolDay(day) && dayIsComplete(state, day)
+            const complete = progress?.homeworkComplete ?? false
             const isToday = day === today
             return (
               <button
@@ -1001,8 +1001,8 @@ function PathView({ state, selectedDay, openDay, startTimer }: { state: AppState
                 </span>
                 <span className="day-copy">
                   <span className="day-title-row"><strong>{day === 'Friday' ? 'Friday Fun!' : day}</strong>{isToday && <b>TODAY</b>}</span>
-                  <small>{!progress ? `Optional practice · ${optionalTotal} banked this week` : complete ? 'Quest complete!' : `${progress.percent}% complete · ${progress.optional}/${progress.optionalTarget} practice`}</small>
-                  {progress && <span className="mini-progress"><span style={{ width: `${progress.percent}%` }} /></span>}
+                  <small>{!progress ? `Optional practice · ${optionalTotal} banked this week` : complete ? 'Homework complete!' : `${progress.percent}% homework complete · ${progress.required}/${progress.requiredTotal}`}</small>
+                  {progress && <span className="mini-progress" role="progressbar" aria-label={`${day} homework completion`} aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress.percent}%` }} /></span>}
                 </span>
                 <ChevronRight size={20} />
               </button>
@@ -1012,7 +1012,7 @@ function PathView({ state, selectedDay, openDay, startTimer }: { state: AppState
 
         <aside className="today-card">
           <div className="today-illustration"><span>✦</span><Trophy size={50} /></div>
-          <p className="eyebrow">TODAY’S MOMENTUM</p>
+          <p className="eyebrow">OPTIONAL PRACTICE</p>
           <h3>{!isSchoolDay(today) ? 'A little weekend practice?' : practiceRemaining === 0 ? 'Practice target reached!' : 'You’re building a great week.'}</h3>
           <p>{!isSchoolDay(today) ? 'Choose an optional activity. There are no required homework items today.' : `${practiceRemaining} more practice ${practiceRemaining === 1 ? 'session' : 'sessions'} to reach today’s banking target.`}</p>
           <button className="secondary-button" onClick={() => openDay(today)}>Open today <ChevronRight size={18} /></button>
@@ -1075,12 +1075,12 @@ function DayView({
       <div className="page-heading split-heading day-heading">
         <div>
           <p className="eyebrow">{day.toUpperCase()}’S QUEST</p>
-          <h2>{free ? 'Everything is complete!' : 'One thing at a time.'}</h2>
-          <p>{progress.required} of {progress.requiredTotal} daily activities complete.</p>
+          <h2>{progress.homeworkComplete ? 'Daily homework complete!' : 'One thing at a time.'}</h2>
+          <p>{progress.required} of {progress.requiredTotal} homework activities complete.</p>
         </div>
-        <div className={free ? 'access-card unlocked' : 'access-card'}>
-          {free ? <Sparkles size={22} /> : <LockKeyhole size={22} />}
-          <div><small>{free ? 'FREE MODE' : 'HOMEWORK MODE'}</small><strong>{free ? 'Unlocked' : `${progress.percent}% complete`}</strong></div>
+        <div className={progress.homeworkComplete ? 'access-card unlocked' : 'access-card'}>
+          {progress.homeworkComplete ? <Check size={22} /> : <BookOpen size={22} />}
+          <div><small>DAILY HOMEWORK</small><strong>{progress.percent}% complete</strong></div>
         </div>
       </div>
 
@@ -1246,13 +1246,13 @@ function FridayFunView({
       </div>
 
       <div className="friday-days">
-        <div className="section-label"><span>YOUR WEEK AT A GLANCE</span><span>{summary.days.filter((day) => day.questComplete).length}/5 QUESTS</span></div>
+        <div className="section-label"><span>YOUR WEEK AT A GLANCE</span><span>{summary.days.filter((day) => day.homeworkComplete).length}/5 HOMEWORK DAYS</span></div>
         <div className="friday-day-grid">
           {summary.days.map((day) => (
-            <button key={day.day} className={day.questComplete ? 'complete' : ''} onClick={() => setDay(day.day)}>
-              <span>{day.questComplete ? <Check size={18} strokeWidth={3} /> : day.day.slice(0, 1)}</span>
+            <button key={day.day} className={day.homeworkComplete ? 'complete' : ''} onClick={() => setDay(day.day)}>
+              <span>{day.homeworkComplete ? <Check size={18} strokeWidth={3} /> : day.day.slice(0, 1)}</span>
               <strong>{day.day}</strong>
-              <small>{day.completed}/{day.total} daily</small>
+              <small>{day.completed}/{day.total} homework</small>
             </button>
           ))}
         </div>

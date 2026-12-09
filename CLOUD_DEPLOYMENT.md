@@ -1,5 +1,13 @@
 # Permanent Chromebook deployment
 
+## Daily homework progress — December 8, 2026
+
+Daily percentages, homework completion marks, and the completed-day count now
+use only that day's required homework. Music, sports, and other optional practice
+remain in their separate tracker and no longer inflate daily percentages. The
+change is presentation-only: existing quest unlock rules, stored completions,
+earnings, and history are unchanged. No database migration is required.
+
 ## Reward Vault removal — December 8, 2026
 
 The unused Reward Vault page, Rewards menu item, and Friday reward links and

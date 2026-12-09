@@ -408,7 +408,7 @@ function resolveSessionRequest(body) {
       if (drill.slot !== 'extra' && store.loadState().optionalCompleted.some(key => {
         const done = parseDrill(key)
         return done?.day === drill.day && done.slot === drill.slot
-      })) throw new Error('This music choice is already complete')
+      })) throw new Error('This non-academic activity choice is already complete')
     }
     if (!activity || (!drill && (match?.[1] !== body.activityId || sessionIndex < 0 || sessionIndex >= activity.sessions))) {
       throw new Error('Unsupported optional activity session')
@@ -425,7 +425,7 @@ function resolveSessionRequest(body) {
       kind: 'optional',
       activityId: body.activityId,
       sessionKey: body.sessionKey,
-      label: drill ? `${activity.label} · ${drill.slot === 'extra' ? 'Extra practice' : 'Music Choice ' + drill.slot}` : `${activity.label} · Session ${sessionIndex + 1}`,
+      label: drill ? `${activity.label} · ${drill.slot === 'extra' ? 'Extra practice' : 'Non-academic activities · Choice ' + drill.slot}` : `${activity.label} · Session ${sessionIndex + 1}`,
       targetSeconds: plan?.targetSeconds ?? activity.targetSeconds,
       ...(plan ? { plan } : {}),
     }

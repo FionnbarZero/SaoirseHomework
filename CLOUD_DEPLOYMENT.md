@@ -1,5 +1,12 @@
 # Permanent Chromebook deployment
 
+## Non-academic activity labels — December 9, 2026
+
+Daily Plan now uses a checklist icon. The former Music Choice headings are
+Non-academic activities, with Choice 1 and Choice 2 retained. Tracker entries,
+earnings reports, and new timer labels use the same wording. Activity IDs,
+completion records, earnings, and stored history are unchanged.
+
 ## Daily homework progress — December 8, 2026
 
 Daily percentages, homework completion marks, and the completed-day count now

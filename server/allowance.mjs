@@ -23,7 +23,7 @@ export function allowanceReport(db, timeZone) {
     const drill = parseDrill(row.session_key)
     const id = drill?.activityId ?? row.session_key.split(':')[0]
     const title = OPTIONAL_ACTIVITIES.find(activity => activity.id === id)?.title ?? id
-    const slot = drill ? (drill.slot === 'extra' ? 'Extra practice' : 'Music Choice ' + drill.slot) : 'Earlier practice'
+    const slot = drill ? (drill.slot === 'extra' ? 'Extra practice' : 'Non-academic activities · Choice ' + drill.slot) : 'Earlier practice'
     const cents = row.bonus_cents
     week.entries.push({day:drill?.day ?? 'Earlier practice', date:dayOf(row.completed_at), label:slot + ' · ' + title, kind:'bonus', cents})
     week.bonus += cents

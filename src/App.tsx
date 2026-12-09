@@ -12,7 +12,7 @@ import {
   FileText,
   Home,
   LockKeyhole,
-  Music2,
+  ListChecks,
   Pause,
   Play,
   Plus,
@@ -859,7 +859,7 @@ function EntryScreen({
 function Sidebar({ view, navigate, saveMessage }: { view: View; navigate: (view: View) => void; saveMessage: string }) {
   const items: { id: View; label: string; icon: typeof Home }[] = [
     { id: 'path', label: 'Home', icon: Home },
-    { id: 'day', label: 'Daily plan', icon: Music2 },
+    { id: 'day', label: 'Daily plan', icon: ListChecks },
     { id: 'activities', label: 'Activities', icon: Clock3 },
     { id: 'earnings', label: 'Monthly earnings', icon: Star },
   ]
@@ -1242,7 +1242,7 @@ function FridayFunView({
 
       <div className="friday-summary" aria-label="Weekly achievement summary">
         <article><span className="summary-icon"><Check size={23} /></span><small>DAILY ACTIVITIES</small><strong>{summary.requiredCompleted}<em>/{summary.requiredTotal}</em></strong><p>completed this week</p></article>
-        <article><span className="summary-icon"><Music2 size={23} /></span><small>PRACTICE BANK</small><strong>{summary.optionalCompleted}<em>/{summary.optionalTotal}</em></strong><p>sessions completed</p></article>
+        <article><span className="summary-icon"><ListChecks size={23} /></span><small>PRACTICE BANK</small><strong>{summary.optionalCompleted}<em>/{summary.optionalTotal}</em></strong><p>sessions completed</p></article>
       </div>
 
       <div className="friday-days">
@@ -1279,8 +1279,8 @@ function PracticeButtons({ state, day, startTimer, slot }: PracticeProps & { slo
   )}</div>
 }
 function DrillOptions(props: PracticeProps) {
-  return <section className="drill-options" aria-label="Daily practice">{['1','2'].map(slot => <details className="drill-group" key={slot} open>
-    <summary>Music Choice {slot}<ChevronRight size={18}/></summary><PracticeButtons {...props} slot={slot}/>
+  return <section className="drill-options" aria-label="Non-academic activities">{['1','2'].map(slot => <details className="drill-group" key={slot} open>
+    <summary>Non-academic activities · Choice {slot}<ChevronRight size={18}/></summary><PracticeButtons {...props} slot={slot}/>
   </details>)}</section>
 }
 function PracticeChoices(props: PracticeProps) {
@@ -1290,7 +1290,7 @@ function PracticeChoices(props: PracticeProps) {
     {props.state.optionalCompleted.length === 0 ? <p>Choose a drill to start your first session.</p> : <ul>{props.state.optionalCompleted.map(key => {
       const drill = parseDrill(key)
       const title = OPTIONAL_ACTIVITIES.find(item => item.id === (drill?.activityId ?? key.split(':')[0]))?.title
-      return <li key={key}>{drill ? drill.day + ' · ' + (drill.slot === 'extra' ? 'Extra practice' : 'Music Choice ' + drill.slot) : 'Earlier practice'} · {title}</li>
+      return <li key={key}>{drill ? drill.day + ' · ' + (drill.slot === 'extra' ? 'Extra practice' : 'Non-academic activities · Choice ' + drill.slot) : 'Earlier practice'} · {title}</li>
     })}</ul>}
   </section>
 }

@@ -1,5 +1,11 @@
 # Permanent Chromebook deployment
 
+## Compact non-academic activities — December 9, 2026
+
+Choice 1 and Choice 2 share one row on computer screens, with compact activity
+buttons. Small screens stack the choices to keep labels and controls readable.
+This styling change preserves all activity choices, timers, earnings, and history.
+
 ## Non-academic activity labels — December 9, 2026
 
 Daily Plan now uses a checklist icon. The former Music Choice headings are

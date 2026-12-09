@@ -10,7 +10,6 @@ import {
   Clock3,
   Download,
   FileText,
-  Gift,
   Home,
   LockKeyhole,
   Music2,
@@ -134,7 +133,7 @@ import {
 } from './service'
 
 import { AllowanceView, WeekPicker, useAllowance, SchoolBonuses } from './Allowance'
-type View = 'path' | 'day' | 'activities' | 'writing' | 'rewards' | 'parent' | 'session' | 'earnings' | 'history'
+type View = 'path' | 'day' | 'activities' | 'writing' | 'parent' | 'session' | 'earnings' | 'history'
 const parentEntrance = window.location.pathname === '/parent/'
 
 type MoneyBurst = {
@@ -389,7 +388,7 @@ function App() {
           setSessionError(timer.weekId !== response.state.weekContext.weekId ? 'The week ended. Choose a timer for the new week.' : '')
         } else if (!response.session && timer.kind === 'reward') {
           sessionWantsRunning.current = false
-          setView('rewards')
+          setView('path')
           setSessionError('No video started within two minutes, so your reward credit was returned.')
         } else {
           setSessionError('')
@@ -624,7 +623,7 @@ function App() {
       setState(response.state)
       setServiceMeta(response.meta)
       setSessionError('')
-      setView(timer.kind === 'reward' ? 'rewards' : 'day')
+      setView(timer.kind === 'reward' ? 'path' : 'day')
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'The completion could not be closed.')
     }
@@ -639,7 +638,7 @@ function App() {
       setState(response.state)
       setServiceMeta(response.meta)
       setSessionError('')
-      setView(timer.kind === 'reward' ? 'rewards' : 'day')
+      setView(timer.kind === 'reward' ? 'path' : 'day')
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'The session could not be ended.')
     }
@@ -726,7 +725,7 @@ function App() {
   return (
     <div className="app-shell">
       <ProblemReporter screen={view} day={selectedPlanDay} connection={serviceStatus} />
-      <Sidebar view={view} navigate={navigate} rewardCount={state.rewardCredits.length} saveMessage={serviceStatus === 'offline' ? 'Not connected — changes cannot be saved' : serviceStatus === 'connecting' ? 'Checking saved progress…' : stateSaving || completionSaving ? 'Saving…' : 'Progress saved to your homework account'} />
+      <Sidebar view={view} navigate={navigate} saveMessage={serviceStatus === 'offline' ? 'Not connected — changes cannot be saved' : serviceStatus === 'connecting' ? 'Checking saved progress…' : stateSaving || completionSaving ? 'Saving…' : 'Progress saved to your homework account'} />
       <main className="main-shell">
         <Topbar state={state} serviceStatus={serviceStatus} saving={stateSaving || completionSaving} retry={reconnectService} celebrating={Boolean(moneyBurst)}
           weekPicker={<WeekPicker weeks={allowance.weeks} current={state.weekContext.weekId} selected={view === 'history' ? historyId : state.weekContext.weekId}
@@ -757,10 +756,8 @@ function App() {
               startTimer={startTimer}
               startReadingGame={startReadingGame}
               openPath={() => setView('path')}
-              openRewards={() => setView('rewards')}
             />
           )}
-          {view === 'rewards' && <RewardsView state={state} startTimer={startTimer} honorSystem={serviceMeta?.rewardMode === 'honor'} />}
           {['path', 'day', 'activities'].includes(view) && (
             <SchoolBonuses report={allowance} key={[state.weekContext.weekId, view, selectedPlanDay].join(':')} weekId={state.weekContext.weekId}
               day={view === 'path' ? state.weekContext.localDay : selectedPlanDay} online={serviceStatus === 'online'}
@@ -859,13 +856,12 @@ function EntryScreen({
   )
 }
 
-function Sidebar({ view, navigate, rewardCount, saveMessage }: { view: View; navigate: (view: View) => void; rewardCount: number; saveMessage: string }) {
+function Sidebar({ view, navigate, saveMessage }: { view: View; navigate: (view: View) => void; saveMessage: string }) {
   const items: { id: View; label: string; icon: typeof Home }[] = [
     { id: 'path', label: 'Home', icon: Home },
     { id: 'day', label: 'Daily plan', icon: Music2 },
     { id: 'activities', label: 'Activities', icon: Clock3 },
     { id: 'earnings', label: 'Monthly earnings', icon: Star },
-    { id: 'rewards', label: 'Rewards', icon: Gift },
   ]
   return (
     <aside className="sidebar">
@@ -878,7 +874,6 @@ function Sidebar({ view, navigate, rewardCount, saveMessage }: { view: View; nav
           <button key={id} className={view === id ? 'nav-item active' : 'nav-item'} aria-label={label} title={label} onClick={() => navigate(id)}>
             <Icon size={20} />
             <span>{label}</span>
-            {id === 'rewards' && rewardCount > 0 && <b className="nav-count">{rewardCount}</b>}
           </button>
         ))}
       </nav>
@@ -1043,7 +1038,6 @@ function DayView({
   startTimer,
   startReadingGame,
   openPath,
-  openRewards,
 }: {
   state: AppState
   day: LocalDayName
@@ -1052,7 +1046,6 @@ function DayView({
   startTimer: (timer: ActiveTimer) => void
   startReadingGame: (day: DayName) => void
   openPath: () => void
-  openRewards: () => void
 }) {
   const dailyStart = <>
     <DayTabs day={day} setDay={setDay} />
@@ -1074,7 +1067,7 @@ function DayView({
   const progress = progressForDay(state, day)
   const free = dayIsComplete(state, day)
   if (day === 'Friday' && free) {
-    return <section className="page">{dailyStart}<FridayFunView state={state} setDay={setDay} openPath={openPath} openRewards={openRewards} /></section>
+    return <section className="page">{dailyStart}<FridayFunView state={state} setDay={setDay} openPath={openPath} /></section>
   }
   return (
     <section className="page">
@@ -1228,12 +1221,10 @@ function FridayFunView({
   state,
   setDay,
   openPath,
-  openRewards,
 }: {
   state: AppState
   setDay: (day: LocalDayName) => void
   openPath: () => void
-  openRewards: () => void
 }) {
   const summary = getFridayFunSummary(state)
   return (
@@ -1246,14 +1237,12 @@ function FridayFunView({
         <p>Friday’s work and the nine-session weekly practice target are complete, and Free Mode is unlocked.</p>
         <div className="friday-actions">
           <button className="secondary-button" onClick={openPath}><ArrowLeft size={17} /> See the week</button>
-          <button className="primary-button" onClick={openRewards}>View saved rewards <Gift size={17} /></button>
         </div>
       </div>
 
       <div className="friday-summary" aria-label="Weekly achievement summary">
         <article><span className="summary-icon"><Check size={23} /></span><small>DAILY ACTIVITIES</small><strong>{summary.requiredCompleted}<em>/{summary.requiredTotal}</em></strong><p>completed this week</p></article>
         <article><span className="summary-icon"><Music2 size={23} /></span><small>PRACTICE BANK</small><strong>{summary.optionalCompleted}<em>/{summary.optionalTotal}</em></strong><p>sessions completed</p></article>
-        <article><span className="summary-icon"><Gift size={23} /></span><small>REWARDS EARNED</small><strong>{summary.rewardsEarned}</strong><p>{summary.rewardsAvailable} still available</p></article>
       </div>
 
       <div className="friday-days">
@@ -1271,7 +1260,7 @@ function FridayFunView({
 
       <div className="free-mode-note">
         <Sparkles size={22} />
-        <div><strong>Free Mode is ready.</strong><p>This celebration records the unlock only. It does not add screen time or create extra reward credits.</p></div>
+        <div><strong>Free Mode is ready.</strong><p>Your completed Friday quest is recorded.</p></div>
       </div>
     </section>
   )
@@ -2257,44 +2246,6 @@ function WritingView({
   )
 }
 
-function RewardsView({ state, startTimer, honorSystem }: { state: AppState; startTimer: (timer: ActiveTimer) => void; honorSystem: boolean }) {
-  return (
-    <section className="page">
-      <div className="rewards-hero">
-        <div><p className="eyebrow">REWARD VAULT</p><h2>Time you earned yourself.</h2><p>Unused reward time stays in your account for later.</p></div>
-        <div className="ticket-count"><Gift size={30} /><strong>{state.rewardCredits.length}</strong><span>credits</span></div>
-      </div>
-      <div className="reward-content">
-        <div>
-          <div className="section-label"><span>AVAILABLE NOW</span><span>5 MIN EACH</span></div>
-          {state.rewardCredits.length === 0 ? (
-            <div className="empty-state"><span>✦</span><h3>Your reward vault is ready.</h3><p>Complete an optional practice session to earn a five-minute credit.</p></div>
-          ) : (
-            <div className="ticket-list">
-              {state.rewardCredits.map((credit, index) => (
-                <article className="reward-ticket" key={credit.id}>
-                  <div className="ticket-number">{String(index + 1).padStart(2, '0')}</div>
-                  <div><small>EARNED FROM</small><strong>{credit.source}</strong><p>{formatTimer(credit.remainingSeconds)} of YouTube time</p></div>
-                  <button className="row-button" onClick={() => startTimer({ kind: 'reward', activityId: credit.id, label: 'YouTube reward', totalSeconds: 300, remainingSeconds: credit.remainingSeconds, running: true })}>Use now <Play size={15} fill="currentColor" /></button>
-                </article>
-              ))}
-            </div>
-          )}
-        </div>
-        <aside className="reward-rules">
-          <h3><Volume2 size={20} /> How reward time works</h3>
-          {honorSystem ? <>
-            <p><strong>Honor system</strong> · No extension or computer blocking.</p>
-            <ol><li><span>1</span>Choose Use now to start your timer, then Open YouTube.</li><li><span>2</span>Keep this homework tab open. Pause here for breaks, ads, or buffering.</li><li><span>3</span>Stop watching when your time is up. YouTube will not stop automatically.</li></ol>
-            <p>Closing this tab or putting the Chromebook to sleep can pause the timer. End the session to save unused time.</p>
-          </> : <ol><li><span>1</span>Choose a YouTube video.</li><li><span>2</span>Your timer starts when it plays.</li><li><span>3</span>Pauses, ads, and buffering don’t count.</li></ol>}
-          <div className="future-rewards"><small>MORE COMING LATER</small><div><span>Roblox</span><span>Codex</span></div></div>
-        </aside>
-      </div>
-    </section>
-  )
-}
-
 function SessionView({
   timer,
   toggle,
@@ -2414,7 +2365,7 @@ function SessionView({
             <button className="text-button danger" onClick={cancel} disabled={skipping}><X size={17} /> End session</button>
           </div>
         ) : (
-          <button className="primary-button" onClick={complete}><Check size={19} /> {timer.kind === 'reward' ? 'Return to rewards' : 'Return to learning path'}</button>
+          <button className="primary-button" onClick={complete}><Check size={19} /> Return to learning path</button>
         )}
         {!done && <p id="timer-skip-note" className="timer-skip-note">Temporary option: {timer.kind === 'reward' ? 'Skip ends this reward and uses up its remaining time.' : 'Skip finishes the whole activity and awards its usual credit.'}</p>}
         <div className="focus-note"><ShieldCheck size={17} /> {honorReward ? 'Honor system · stop watching when time is up' : timer.selfTimed ? 'Counts in the background · pause for breaks' : timer.kind === 'reward' ? 'Managed Chrome verifies foreground, non-ad playback' : managed ? 'Managed Chrome verifies the approved origin every five seconds' : inApp ? 'Time counts while this homework tab is focused' : 'Time counts while this homework tab is focused'}</div>

@@ -1,5 +1,13 @@
 # Permanent Chromebook deployment
 
+## Reward Vault removal — December 8, 2026
+
+The unused Reward Vault page, Rewards menu item, and Friday reward links and
+counts were removed at the user's request. Homework, optional practice, money
+earnings, and saved history are unchanged. Existing reward records and server
+controls remain intact; an already-started reward session can finish and returns
+to Home. This release requires no database migration or hosting changes.
+
 ## Weekly Payments page removal — December 8, 2026
 
 The Weekly Payments page, its navigation item, and the payment section inside
